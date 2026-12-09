@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+.runtime/
+.ipynb_checkpoints/
+.ruff_cache/
+.DS_Store
+dist/
+data/raw/*
+!data/raw/.gitkeep
+!data/raw/AGENTS.md

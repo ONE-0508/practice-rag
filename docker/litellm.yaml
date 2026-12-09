@@ -1,0 +1,24 @@
+# model_name 是 Python 项目使用的稳定别名；上游模型名在根目录 .env 中配置。
+# OpenAI 兼容服务使用 openai/ 前缀，例如 openai/服务商提供的模型名。
+model_list:
+  - model_name: rag-chat
+    litellm_params:
+      model: os.environ/UPSTREAM_LLM_MODEL
+      api_base: os.environ/UPSTREAM_LLM_BASE_URL
+      api_key: os.environ/UPSTREAM_LLM_API_KEY
+  - model_name: rag-embedding
+    litellm_params:
+      model: os.environ/UPSTREAM_EMBEDDING_MODEL
+      api_base: os.environ/UPSTREAM_EMBEDDING_BASE_URL
+      api_key: os.environ/UPSTREAM_EMBEDDING_API_KEY
+    model_info:
+      mode: embedding
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+# 创建 Langfuse 项目、填写项目 API Keys 后再取消注释并重建网关容器。
+# 此回调仅记录经过网关的模型请求，不包含加载、切片和检索步骤。
+# litellm_settings:
+#   success_callback: ["langfuse"]
+#   failure_callback: ["langfuse"]

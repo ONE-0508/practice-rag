@@ -4,7 +4,7 @@ from pathlib import Path
 
 from personal_rag.config import Settings
 from personal_rag.embeddings.factory import create_embeddings
-from personal_rag.loaders.markdown import load_documents
+from personal_rag.loaders import load_documents
 from personal_rag.splitters.text import split_documents
 from personal_rag.vectorstores.manifest import manifest_path, save_manifest
 from personal_rag.vectorstores.qdrant import write_index

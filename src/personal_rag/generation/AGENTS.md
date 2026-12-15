@@ -7,6 +7,7 @@
 - `format_context` 给片段编号，并展示来源和正文。
 - 使用 LangChain LCEL：`ChatPromptTemplate | ChatOpenAI | StrOutputParser`。
 - 聊天模型只使用 `LLM_*` 配置，不读取 Embedding 密钥。
+- `check_chat_model` 为 `rag health` 发送一条独立的短消息，验证聊天模型能否返回文本。
 
 ## 回答与边界
 

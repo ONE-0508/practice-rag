@@ -12,7 +12,7 @@ OVERVIEW = """个人 RAG 学习项目 · Python + LangChain
 目录职责：
   data/raw/                 你的原始 Markdown/TXT（默认不提交 Git）
   data/examples/            虚构示例资料，用于首次体验
-  src/personal_rag/loaders/ 读取资料，统一为 LangChain Document
+  src/personal_rag/loaders/ 按文件后缀加载资料，统一为 LangChain Document
   src/personal_rag/splitters/ 切片并保留来源、位置
   src/personal_rag/embeddings/ 配置和替换向量模型
   src/personal_rag/vectorstores/ 保存向量、原文和元数据
@@ -29,6 +29,7 @@ OVERVIEW = """个人 RAG 学习项目 · Python + LangChain
 
 配置 .env 后继续：
   uv run rag gateway models
+  uv run rag health
   uv run rag ingest --source data/examples
   uv run rag search "示例人物每周可以学习多久？"
   uv run rag ask "根据示例人物的情况，给出学习建议。"
@@ -52,6 +53,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--details", action="store_true", help="查询模型详情接口，需要相应管理权限"
     )
     models.add_argument("--model", help="按模型别名筛选，保留同名的全部部署")
+    commands.add_parser(
+        "health",
+        help="测试当前聊天模型",
+        description="发送一次聊天请求，验证当前 LLM 配置，可能产生模型费用。",
+    )
     preview = commands.add_parser("preview", help="只读取和切片，无需密钥，不写入索引")
     preview.add_argument("--source", help="资料文件夹，相对项目根目录或绝对路径")
     preview.add_argument("--limit", type=int, default=3, help="展示前几个片段，默认 3")
@@ -113,8 +119,15 @@ def main(argv: list[str] | None = None) -> int:
         from personal_rag.config import load_settings, resolve_path
 
         settings = load_settings()
+        if args.command == "health":
+            from personal_rag.generation.answer import check_chat_model
+
+            check_chat_model(settings)
+            print(f"聊天模型调用成功：{settings.llm_model}")
+            return 0
+
         if args.command == "preview":
-            from personal_rag.loaders.markdown import load_documents
+            from personal_rag.loaders import load_documents
             from personal_rag.splitters.text import split_documents
 
             if args.limit <= 0:

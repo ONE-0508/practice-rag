@@ -8,6 +8,36 @@ from langchain_openai import ChatOpenAI
 from personal_rag.config import Settings
 
 
+def _create_chat_model(
+    settings: Settings, *, timeout: float = 60, max_retries: int = 1
+) -> ChatOpenAI:
+    return ChatOpenAI(
+        model=settings.llm_model,
+        api_key=settings.llm_api_key,
+        base_url=settings.llm_base_url,
+        temperature=0,
+        timeout=timeout,
+        max_retries=max_retries,
+    )
+
+
+def check_chat_model(settings: Settings) -> None:
+    """发送一条短消息，验证当前聊天模型能否返回文本。"""
+    if not settings.llm_api_key:
+        raise ValueError("请在 .env 中填写 LLM_API_KEY。")
+
+    try:
+        model = _create_chat_model(settings, timeout=30, max_retries=0)
+        reply = (model | StrOutputParser()).invoke("请只回复 OK")
+    except Exception as error:
+        status = getattr(error, "status_code", None)
+        detail = f"HTTP {status}" if isinstance(status, int) else type(error).__name__
+        raise RuntimeError(f"聊天模型请求失败（{detail}）。") from None
+
+    if not reply.strip():
+        raise RuntimeError("聊天模型返回了空回复。")
+
+
 def format_context(documents: list[Document]) -> str:
     return "\n\n".join(
         f"[{index}] 来源：{doc.metadata.get('source', '未知')}\n{doc.page_content}"
@@ -35,13 +65,6 @@ def generate_answer(
             ("human", "{question}"),
         ]
     )
-    model = ChatOpenAI(
-        model=settings.llm_model,
-        api_key=settings.llm_api_key,
-        base_url=settings.llm_base_url,
-        temperature=0,
-        timeout=60,
-        max_retries=1,
-    )
+    model = _create_chat_model(settings)
     chain = prompt | model | StrOutputParser()
     return chain.invoke({"question": question, "context": format_context(documents)})

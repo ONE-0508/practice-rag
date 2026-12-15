@@ -62,7 +62,8 @@ langchain-personal-rag/
 │       │   └── litellm.py            查询 LiteLLM 模型列表与详情 → GatewayModel
 │       ├── loaders/
 │       │   ├── AGENTS.md             文件读取、元数据和过滤规则
-│       │   └── markdown.py           文件读取与轻量清理 → Document
+│       │   ├── registry.py           遍历资料目录并按后缀选择 Loader
+│       │   └── markdown.py           解析单个 Markdown/TXT → Document
 │       ├── splitters/
 │       │   ├── AGENTS.md             切片单位、来源继承和验证规则
 │       │   └── text.py               Document → 带来源和起始位置的 chunks
@@ -101,7 +102,7 @@ langchain-personal-rag/
 
 分工原则：
 
-- `loaders` 只负责把资料转成 `Document(page_content, metadata)`，不关心模型。
+- `loaders` 对外提供 `load_documents(source_dir)`。入口按文件后缀选择 Loader，将 `.md` 和 `.txt` 交给 Markdown Loader，并汇总 `Document(page_content, metadata)`。
 - `splitters` 只负责切片，保留来源，不访问数据库。
 - `embeddings` 只负责创建和配置向量模型，不负责回答问题。
 - `vectorstores` 管存取与持久化，不组织提示词。
@@ -133,14 +134,18 @@ uv run rag preview --source data/examples --chunk-size 150 --overlap 30 --limit 
 
 ### 用 Makefile 测试
 
-在项目根目录运行 `make` 查看目标列表。`make models` 查询 LiteLLM 的模型列表，`make preview` 离线预览示例资料，`make check` 运行 Ruff 检查，`make test` 运行离线单元测试。
+在项目根目录运行 `make` 查看目标列表。`make models` 查询 LiteLLM 的模型列表，`make preview` 离线预览资料，`make check` 运行 Ruff 检查，`make test` 运行离线单元测试。
 
-配置好 Embedding 和聊天模型后，可以用虚构示例资料测试入库和问答。下面用同一个临时目录保存并读取测试索引。`SOURCE` 默认为 `data/examples`，`TOP_K` 默认为 `3`。这两步会调用已配置的模型服务，可能计费。
+运行 `make health` 或 `uv run rag health` 可测试聊天模型。命令使用 `LLM_BASE_URL`、`LLM_API_KEY` 和 `LLM_MODEL` 发送一次短消息。收到文本回复时显示模型名，失败时返回非零退出码。测试只涉及聊天模型，可能产生模型费用。
+
+`make preview` 和 `make ingest` 默认使用 `RAG_SOURCE_DIR`。可以用 `SOURCE=目录` 指定本次运行的资料来源，例如 `make preview SOURCE=data/examples`。
+
+配置好 Embedding 和聊天模型后，可以用虚构示例资料测试入库和问答。下面显式使用 `data/examples`，并用同一个临时目录保存和读取测试索引。`TOP_K` 默认为 `3`。这两步会调用已配置的模型服务，可能计费。
 
 ```bash
 (
   RAG_STORAGE_DIR="$(mktemp -d)" && export RAG_STORAGE_DIR &&
-    make ingest &&
+    make ingest SOURCE=data/examples &&
     make ask QUESTION="小林每周可以投入多少时间学习？请引用资料。"
 )
 ```
@@ -172,7 +177,7 @@ cp .env.example .env
 uv run rag ingest --source data/examples
 ```
 
-阅读顺序：`pipelines/ingest.py` → `loaders/markdown.py` → `splitters/text.py` → `embeddings/factory.py` → `vectorstores/qdrant.py`。
+阅读顺序：`pipelines/ingest.py` → `loaders/registry.py` → `loaders/markdown.py` → `splitters/text.py` → `embeddings/factory.py` → `vectorstores/qdrant.py`。
 
 向量库通过 LangChain 适配器调用 Embedding 模型，并一起保存向量、片段原文和来源元数据。默认使用 Qdrant 本地模式，不需要独立数据库服务或 Docker。
 

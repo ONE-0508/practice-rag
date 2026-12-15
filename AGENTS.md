@@ -39,10 +39,15 @@
 | `src/personal_rag/retrieval/` | 召回相关原文 |
 | `src/personal_rag/generation/` | 格式化上下文并生成回答 |
 | `src/personal_rag/pipelines/` | 连接上述步骤 |
+| `src/personal_rag/gateway/` | 只读查询 LiteLLM 的模型别名与详情 |
 
 配置统一由 `config.py` 读取，CLI 负责命令和结果展示。底层模块不要反向依赖 `pipelines` 或 `cli`。
 
-Docker 基础服务由根目录 `docker-compose.yml` 编排，`docker/litellm.yaml` 配置模型网关。Python 与 Docker Compose 共用根目录 `.env`，全部配置模板统一维护在 `.env.example`，不包含真实密钥。Python 仍通过 UV 在宿主机运行，Qdrant 保持本地模式；Nacos 配置读取、完整 RAG 链路追踪及评估代码未实现时，不描述为已接入。
+网关连接配置通过 `load_litellm_settings()` 独立加载，避免网关配置影响离线预览。查询网关只读取模型描述字段，不返回完整管理响应或上游密钥，不自动切换 RAG 模型。
+
+Docker 基础服务由根目录 `docker-compose.yml` 编排，`docker/litellm.yaml` 配置模型网关。Python 与 Docker Compose 共用根目录 `.env`，全部配置模板统一维护在 `.env.example`，不包含真实密钥。LiteLLM 管理 UI 使用共享 PostgreSQL 服务中独立的 `litellm` 数据库和账号，密码由 `LITELLM_DATABASE_PASSWORD` 提供；账号与数据库按 README 手动创建，不复用 Langfuse 业务库。Python 仍通过 UV 在宿主机运行，Qdrant 保持本地模式；Nacos 配置读取、完整 RAG 链路追踪及评估代码未实现时，不描述为已接入。
+
+LiteLLM 默认启用 `STORE_MODEL_IN_DB=True`。在管理 UI 中配置上游服务和模型，并保存到 `litellm` 数据库。`.env` 中的 RAG 模型变量填写客户端访问地址、密钥和模型名，使用网关时填写 LiteLLM 的访问地址、密钥和模型别名。
 
 ## 数据与副作用
 

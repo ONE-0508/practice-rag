@@ -25,6 +25,7 @@
 langchain-personal-rag/
 ├── AGENTS.md                         AI 协作总规则：目标、环境、模块边界和验证
 ├── README.md                         项目总入口：目的、目录、命令、学习顺序
+├── Makefile                          网关检查、离线验证、入库和问答入口
 ├── main.py                           Python 程序入口，默认展示流程和职责
 ├── pyproject.toml                    UV 依赖、项目元信息和 rag 命令注册
 ├── uv.lock                           依赖锁文件，保持安装可复现
@@ -33,7 +34,7 @@ langchain-personal-rag/
 ├── .env                              RAG 与 Docker 共用的本地配置，不提交 Git
 ├── docker-compose.yml                模型网关、配置中心、观测平台及其依赖
 ├── docker/
-│   └── litellm.yaml                  网关模型别名、上游映射与可选追踪回调
+│   └── litellm.yaml                  网关基础配置与可选追踪回调
 ├── .gitignore                        排除密钥、真实资料、索引和虚拟环境
 ├── .vscode/
 │   ├── AGENTS.md                     编辑器与项目解释器配置规则
@@ -56,6 +57,9 @@ langchain-personal-rag/
 │       ├── __main__.py               支持 python -m personal_rag
 │       ├── cli.py                    命令解析、流程总览和结果展示
 │       ├── config.py                 统一读取 .env，校验参数和解析路径
+│       ├── gateway/
+│       │   ├── AGENTS.md             只读查询、密钥过滤和 HTTP 验证规则
+│       │   └── litellm.py            查询 LiteLLM 模型列表与详情 → GatewayModel
 │       ├── loaders/
 │       │   ├── AGENTS.md             文件读取、元数据和过滤规则
 │       │   └── markdown.py           文件读取与轻量清理 → Document
@@ -88,7 +92,7 @@ langchain-personal-rag/
 
 ### AI 协作规则入口
 
-根目录及重要子目录共有 15 份 `AGENTS.md`。根规则描述共同约定，子目录规则补充各自的职责、输入输出、实现边界和验证重点；修改前应阅读目标目录及其祖先目录的规则。
+根目录及重要子目录共有 16 份 `AGENTS.md`。根规则描述共同约定，子目录规则补充各自的职责、输入输出、实现边界和验证重点；修改前应阅读目标目录及其祖先目录的规则。
 
 - 规则文件指导支持该约定的 AI 编程助手，不是 Python 运行配置。
 - `.venv/`、`.runtime/` 等生成目录不维护规则文件，由根规则统一说明。
@@ -105,6 +109,7 @@ langchain-personal-rag/
 - `generation` 只消费已经检索出的原文，使用 LCEL 连接 `Prompt | ChatModel | StrOutputParser`。
 - `pipelines` 负责连接步骤，是学习整个流程时最值得逐行阅读的位置。
 - `cli` 处理命令行交互，业务逻辑放在上述模块中。
+- `gateway` 查询 LiteLLM 的模型信息，供 CLI、Notebook 和后续模型选择逻辑复用；实际模型调用仍由 `embeddings` 和 `generation` 负责。
 
 ## 3. 安装与首次运行
 
@@ -125,6 +130,20 @@ uv run rag preview --source data/examples --chunk-size 150 --overlap 30 --limit 
 ```
 
 `preview` 展示文档数、切片数、来源、字符位置和片段原文，不创建向量库，不访问模型服务。比较两次结果，观察切片长度和重叠参数的影响。
+
+### 用 Makefile 测试
+
+在项目根目录运行 `make` 查看目标列表。`make models` 查询 LiteLLM 的模型列表，`make preview` 离线预览示例资料，`make check` 运行 Ruff 检查，`make test` 运行离线单元测试。
+
+配置好 Embedding 和聊天模型后，可以用虚构示例资料测试入库和问答。下面用同一个临时目录保存并读取测试索引。`SOURCE` 默认为 `data/examples`，`TOP_K` 默认为 `3`。这两步会调用已配置的模型服务，可能计费。
+
+```bash
+(
+  RAG_STORAGE_DIR="$(mktemp -d)" && export RAG_STORAGE_DIR &&
+    make ingest &&
+    make ask QUESTION="小林每周可以投入多少时间学习？请引用资料。"
+)
+```
 
 以后安装新依赖统一使用 `uv add <package>`，开发依赖使用 `uv add --dev <package>`。不要用其他项目的虚拟环境。
 
@@ -224,7 +243,7 @@ Notebook 默认只执行本地加载和切片，没有自动入库或收费的�
 | LiteLLM | 入库/检索的 Embedding、生成阶段的 LLM，统一为 OpenAI 兼容接口 | `http://localhost:4000/v1` |
 | Nacos 2.5.1 | 配置中心，预留切片参数、Top-K、模型别名等项目配置 | `http://localhost:8848/nacos` |
 | Langfuse v3 Web / Worker | 模型调用追踪、数据集、评分与评估任务的平台 | `http://localhost:3000` |
-| PostgreSQL / ClickHouse / Redis | Langfuse 的业务数据、观测数据及任务队列 | 仅容器网络 |
+| PostgreSQL / ClickHouse / Redis | LiteLLM 管理数据、Langfuse 业务与观测数据及任务队列；LiteLLM 与 Langfuse 分库 | 仅容器网络 |
 | MinIO | Langfuse 的事件与媒体对象存储 | S3：`http://localhost:9090`；控制台：`http://localhost:9091` |
 
 所有发布端口绑定 `127.0.0.1`，面向同一台电脑上的浏览器和 CLI。容器间使用服务名通信，例如 `http://litellm:4000/v1` 和 `http://langfuse-web:3000`；容器内的 `localhost` 指向容器自身。
@@ -236,19 +255,46 @@ Notebook 默认只执行本地加载和切片，没有自动入库或收费的�
 cp -n .env.example .env
 ```
 
-编辑根目录 `.env`，替换模板中的演示凭据，并填写 `UPSTREAM_LLM_*` 和 `UPSTREAM_EMBEDDING_*`。这两组是真实模型服务的地址、密钥和模型名；可以使用不同服务。OpenAI 兼容上游的模型名带 `openai/` 前缀，例如 `openai/gpt-4.1-mini`。不填写上游密钥也能启动基础服务，但无法调用模型。
+编辑根目录 `.env`，替换模板中的演示凭据。LiteLLM 启动后，在管理 UI 中填写上游服务地址、模型名和密钥。
 
 普通服务密码、`LANGFUSE_SALT` 和 `LANGFUSE_NEXTAUTH_SECRET` 可分别用 `openssl rand -hex 24` 生成；`LITELLM_MASTER_KEY` 在随机值前加 `sk-`。`LANGFUSE_ENCRYPTION_KEY` 使用 `openssl rand -hex 32`，`NACOS_AUTH_TOKEN` 使用 `openssl rand -base64 32`。PostgreSQL 密码嵌入数据库 URL，使用生成的十六进制值可避免特殊字符转义问题。
 
 Python CLI 与 Docker Compose 共用根目录 `.env`，全部配置项在 `.env.example` 中维护；Compose 从项目根目录运行时自动读取 `.env`，并仅把各服务声明的变量传入对应容器。Python 配置入口只读取 RAG 所需的变量。不要把真实上游密钥填入受版本管理的模板或 YAML。LiteLLM 使用 `main-stable` 滚动稳定标签，MinIO 使用 Langfuse 官方 Compose 采用的 `cgr.dev/chainguard/minio:latest`，其余镜像固定版本；需要严格复现时，将 `LITELLM_IMAGE`、`MINIO_IMAGE` 改为自行验证过的版本标签或镜像 digest。
 
+LiteLLM 管理 UI 需要数据库。先在 `.env` 的 `LITELLM_DATABASE_PASSWORD` 中填写独立生成的十六进制密码，再为它创建账号和数据库；复用现有 PostgreSQL 容器，但不使用 Langfuse 的数据库。以下步骤仅在首次配置时执行，已有 PostgreSQL 持久卷也适用：
+
 ```bash
-# 校验配置，不启动容器、不调用模型。
+docker compose up -d postgres
+docker compose exec postgres psql -U langfuse -d postgres
+```
+
+进入 `psql` 后依次输入：
+
+```sql
+CREATE USER litellm;
+\password litellm
+```
+
+按提示输入与 `.env` 中 `LITELLM_DATABASE_PASSWORD` 相同的密码两次，再执行：
+
+```sql
+CREATE DATABASE litellm OWNER litellm;
+\q
+```
+
+Compose 通过 `DATABASE_URL` 将连接信息传给 LiteLLM，容器内地址为 `postgres:5432/litellm`。仅填写 `.env` 不会创建数据库账号；已有账号不要重复创建，修改密码时也需通过 `\password litellm` 同步更新。然后启动其他服务：
+
+```bash
+# 校验配置，不启动容器、不调用模型；数据库密码留空时会明确报错。
 docker compose config --quiet
 docker compose up -d
 docker compose ps
 docker compose logs --tail=100 nacos langfuse-web langfuse-worker litellm
 ```
+
+LiteLLM 首次启动需完成数据库迁移。在日志确认迁移成功、出现 `Application startup complete` 后，打开 `http://localhost:4000/ui/`，使用用户名 `admin` 和 `.env` 中的 `LITELLM_MASTER_KEY` 登录；登录密码不是 `LITELLM_DATABASE_PASSWORD`。从旧版无数据库配置升级时，在创建数据库后执行 `docker compose up -d --force-recreate litellm`。配置校验或进程健康并不代表管理 UI 登录已经验证成功。
+
+Compose 默认启用 `STORE_MODEL_IN_DB=True`。登录管理 UI 后，按需添加聊天和 Embedding 模型，填写提供方、上游模型名、服务地址和密钥，并为每个模型设置供 RAG 调用的别名。通过 UI 添加的模型会保存到 `litellm` 数据库。旧版本通过环境变量配置的模型，可以在管理 UI 中按原别名重新添加。
 
 如果此前拉取 `minio/minio` 出现 `pull access denied`，请使用当前配置中的 `cgr.dev/chainguard/minio`；健康检查也已配套改为该镜像自带的 `mc ready local`。更新后执行 `docker compose pull minio`，再执行 `docker compose up -d` 即可重试，无需删除持久卷。
 
@@ -256,7 +302,7 @@ Langfuse 首次打开后注册本地账号、创建组织和项目，并在项�
 
 ### 8.2 让现有 RAG 使用网关
 
-在项目根目录 `.env` 中修改以下六项，两个 API Key 都填写同一文件中的 `LITELLM_MASTER_KEY`：
+在管理 UI 添加所需的模型后，在项目根目录 `.env` 中把两个服务地址指向 LiteLLM。两个 API Key 都填写同一文件中的 `LITELLM_MASTER_KEY`，两个模型名填写管理 UI 中的别名。以下示例使用 `rag-embedding` 和 `rag-chat`。
 
 ```dotenv
 EMBEDDING_API_KEY=<你的 LITELLM_MASTER_KEY>
@@ -267,12 +313,6 @@ LLM_BASE_URL=http://localhost:4000/v1
 LLM_MODEL=rag-chat
 ```
 
-`docker/litellm.yaml` 的输入是这些模型别名，输出是发往实际模型服务的请求；现有 `embeddings/factory.py` 和 `generation/answer.py` 无需改动。模型配置通过 YAML 维护，此方案没有配置 LiteLLM 数据库管理后台。新增模型时添加 `model_list` 条目；修改网关配置或 `.env` 中的网关变量后执行：
-
-```bash
-docker compose up -d --force-recreate litellm
-```
-
 可使用下面的请求确认网关鉴权与别名；它只列出模型，不调用上游模型：
 
 ```bash
@@ -281,6 +321,50 @@ curl -fsS http://localhost:4000/v1/models \
 ```
 
 通过网关后，索引清单中的 Embedding 地址和模型名也会变化；已有索引需对同一资料目录显式执行 `ingest --rebuild`。以后即使 `rag-embedding` 别名不变，只要它映射的上游模型发生变化，也必须重建索引，确保文档与查询处于同一向量空间。
+
+#### 在项目中查询网关配置
+
+`src/personal_rag/gateway/litellm.py` 专门获取运行中 LiteLLM 的模型信息，方便在向量化和生成之前检查模型别名是否已配置。它接收 `LiteLLMSettings`，返回不包含密钥的 `GatewayModel`，由 CLI 的 `gateway models` 命令调用，也可在 Notebook 中单独使用。
+
+根目录 `.env` 中的连接配置为：
+
+```dotenv
+LITELLM_BASE_URL=http://localhost:4000
+LITELLM_API_KEY=
+LITELLM_TIMEOUT=10
+```
+
+`LITELLM_API_KEY` 留空时复用同文件的 `LITELLM_MASTER_KEY`；填写专用 Key 时以专用 Key 为准。`LITELLM_TIMEOUT` 单位为秒，必须大于 0。地址也可写成 `http://localhost:4000/v1`，模块会统一处理 `/v1` 后缀。连接信息由 `config.py` 的 `load_litellm_settings()` 按需读取，进程环境变量优先，查询模块不直接读取环境变量；原有 RAG 配置仍由 `load_settings()` 加载。
+
+```bash
+# GET /v1/models：列出当前 Key 可见的模型别名。
+uv run rag gateway models
+
+# GET /model/info：查询别名、上游模型名、类型和提供方。
+uv run rag gateway models --details
+uv run rag gateway models --details --model rag-embedding
+uv run rag gateway models --help
+```
+
+详情接口需要对应的模型管理读取权限；普通调用 Key 可能只能查看列表。缺失的详情字段显示“未提供”，不会根据模型名称猜测类型。上游模型名可能仍是服务端保留的 `os.environ/...` 引用，以网关实际返回为准。
+
+在 Python / Notebook 中复用：
+
+```python
+from personal_rag.config import load_litellm_settings
+from personal_rag.gateway import LiteLLMGateway
+
+gateway = LiteLLMGateway(load_litellm_settings())
+models = gateway.list_models(details=True)
+for model in models:
+    print(model.name, model.upstream_model, model.mode, model.provider)
+
+chat_model = gateway.get_model("rag-chat")
+```
+
+每次查询都会读取网关当前响应；构造实例和导入模块不联网。模型映射通过管理 UI 配置，RAG 使用 `.env` 中 `LLM_MODEL` 和 `EMBEDDING_MODEL` 指定的别名。查询不会执行 Embedding 或聊天请求，不代表上游模型连通性、费用统计或回答效果已经验证。管理响应中的密钥、上游地址及其他未选取字段不会返回给调用方。
+
+网关模块的离线模拟验证命令：`uv run python -m unittest discover -s tests -v`。
 
 ### 8.3 Nacos 与 Langfuse 的接入边界
 
@@ -308,7 +392,7 @@ Nacos 可先在 `public` 命名空间创建 `Data ID=personal-rag.json`、`Group
 docker compose down
 ```
 
-普通 `down` 保留命名卷中的 Nacos 配置和 Langfuse 数据。`down -v` 会删除本套服务的卷和数据，只在确定需要清空时使用。保留 `.env` 中的加密密钥、盐和存储凭据；已有持久卷时，仅修改环境变量不会同步修改数据库中的账号密码。修改后需要按对应服务的迁移方式处理。
+普通 `down` 保留命名卷中的 Nacos 配置、LiteLLM 管理数据和 Langfuse 数据。`down -v` 会删除本套服务的卷和数据，只在确定需要清空时使用。保留 `.env` 中的加密密钥、盐和存储凭据；已有持久卷时，仅修改环境变量不会同步修改数据库中的账号密码。修改后需要按对应服务的迁移方式处理。
 
 ## 9. 参考资料
 

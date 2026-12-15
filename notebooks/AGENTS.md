@@ -21,11 +21,13 @@
 使用 Matplotlib 前配置中文字体：
 
 ```python
-plt.rcParams.update({
-    "font.sans-serif": ["PingFang SC"],
-    "axes.unicode_minus": False,
-    "figure.dpi": 100,
-})
+plt.rcParams.update(
+    {
+        "font.sans-serif": ["PingFang SC"],
+        "axes.unicode_minus": False,
+        "figure.dpi": 100,
+    }
+)
 ```
 
 如果执行环境没有该字体，应检查可用中文字体并说明替代配置，不能把缺字图作为完成结果。

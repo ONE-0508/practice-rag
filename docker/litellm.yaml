@@ -1,18 +1,5 @@
-# model_name 是 Python 项目使用的稳定别名；上游模型名在根目录 .env 中配置。
-# OpenAI 兼容服务使用 openai/ 前缀，例如 openai/服务商提供的模型名。
-model_list:
-  - model_name: rag-chat
-    litellm_params:
-      model: os.environ/UPSTREAM_LLM_MODEL
-      api_base: os.environ/UPSTREAM_LLM_BASE_URL
-      api_key: os.environ/UPSTREAM_LLM_API_KEY
-  - model_name: rag-embedding
-    litellm_params:
-      model: os.environ/UPSTREAM_EMBEDDING_MODEL
-      api_base: os.environ/UPSTREAM_EMBEDDING_BASE_URL
-      api_key: os.environ/UPSTREAM_EMBEDDING_API_KEY
-    model_info:
-      mode: embedding
+# 在 LiteLLM 管理 UI 中添加模型，由 LiteLLM 保存到 PostgreSQL。
+model_list: []
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

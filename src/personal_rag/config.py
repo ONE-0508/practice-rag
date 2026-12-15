@@ -1,12 +1,71 @@
 """集中读取配置；其他模块只消费 Settings，不自行读取环境变量。"""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from math import isfinite
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True)
+class LiteLLMSettings:
+    """只读查询网关的连接配置，与 RAG 的模型调用配置独立。"""
+
+    base_url: str = "http://localhost:4000"
+    api_key: str = field(default="", repr=False)
+    timeout: float = 10.0
+
+    def __post_init__(self) -> None:
+        base_url = self.base_url.strip().rstrip("/")
+        try:
+            parts = urlsplit(base_url)
+            port = parts.port
+        except ValueError:
+            raise ValueError(
+                "LITELLM_BASE_URL 必须是有效的 HTTP(S) 网关地址。"
+            ) from None
+        if (
+            parts.scheme not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+            or parts.query
+            or parts.fragment
+            or any(char.isspace() for char in base_url)
+            or port == 0
+        ):
+            raise ValueError(
+                "LITELLM_BASE_URL 必须是 HTTP(S) 地址，不能包含凭据、查询参数或片段。"
+            )
+        # 接受 OpenAI 风格的 /v1 地址，但管理接口位于网关根路径下。
+        if base_url.endswith("/v1"):
+            base_url = base_url[:-3]
+        object.__setattr__(self, "base_url", base_url)
+        if not self.api_key.strip():
+            raise ValueError("请填写 LITELLM_API_KEY 或 LITELLM_MASTER_KEY。")
+        if "\r" in self.api_key or "\n" in self.api_key:
+            raise ValueError("LiteLLM API Key 不能包含换行符。")
+        if not isfinite(self.timeout) or self.timeout <= 0:
+            raise ValueError("LITELLM_TIMEOUT 必须是大于 0 的有限秒数。")
+
+
+def load_litellm_settings() -> LiteLLMSettings:
+    """按需读取网关配置；查询专用 Key 为空时复用现有 Master Key。"""
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+    try:
+        timeout = float(os.getenv("LITELLM_TIMEOUT", "10"))
+    except ValueError:
+        raise ValueError("LITELLM_TIMEOUT 必须是大于 0 的有限秒数。") from None
+    return LiteLLMSettings(
+        base_url=os.getenv("LITELLM_BASE_URL", "http://localhost:4000"),
+        api_key=os.getenv("LITELLM_API_KEY", "").strip()
+        or os.getenv("LITELLM_MASTER_KEY", "").strip(),
+        timeout=timeout,
+    )
 
 
 def resolve_path(value: str | Path) -> Path:

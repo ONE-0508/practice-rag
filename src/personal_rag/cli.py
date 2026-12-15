@@ -18,6 +18,7 @@ OVERVIEW = """个人 RAG 学习项目 · Python + LangChain
   src/personal_rag/vectorstores/ 保存向量、原文和元数据
   src/personal_rag/retrieval/ 根据问题召回片段
   src/personal_rag/generation/ 组装提示词并生成答案
+  src/personal_rag/gateway/   查询 LiteLLM 的模型列表与详情
   src/personal_rag/pipelines/ 连接步骤，保存索引构建记录
   src/personal_rag/config.py 集中读取 .env 配置
   notebooks/                逐步查看中间结果的 Jupyter 学习入口
@@ -27,6 +28,7 @@ OVERVIEW = """个人 RAG 学习项目 · Python + LangChain
   uv run rag preview --source data/examples
 
 配置 .env 后继续：
+  uv run rag gateway models
   uv run rag ingest --source data/examples
   uv run rag search "示例人物每周可以学习多久？"
   uv run rag ask "根据示例人物的情况，给出学习建议。"
@@ -43,6 +45,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("overview", help="展示整个流程与目录职责")
+    gateway = commands.add_parser("gateway", help="只读查询 LiteLLM 网关，不调用模型")
+    gateway_commands = gateway.add_subparsers(dest="gateway_command", required=True)
+    models = gateway_commands.add_parser("models", help="查看网关实际暴露的模型别名")
+    models.add_argument(
+        "--details", action="store_true", help="查询模型详情接口，需要相应管理权限"
+    )
+    models.add_argument("--model", help="按模型别名筛选，保留同名的全部部署")
     preview = commands.add_parser("preview", help="只读取和切片，无需密钥，不写入索引")
     preview.add_argument("--source", help="资料文件夹，相对项目根目录或绝对路径")
     preview.add_argument("--limit", type=int, default=3, help="展示前几个片段，默认 3")
@@ -80,6 +89,27 @@ def main(argv: list[str] | None = None) -> int:
         print(OVERVIEW)
         return 0
     try:
+        if args.command == "gateway":
+            from personal_rag.config import load_litellm_settings
+            from personal_rag.gateway import LiteLLMGateway
+
+            if args.model is not None and not args.model.strip():
+                raise ValueError("--model 不能为空。")
+            gateway_settings = load_litellm_settings()
+            models = LiteLLMGateway(gateway_settings).list_models(details=args.details)
+            if args.model is not None:
+                models = [model for model in models if model.name == args.model]
+            print(f"模型数：{len(models)}")
+            for model in models:
+                print(f"\n模型别名：{model.name}")
+                if args.details:
+                    print(f"上游模型：{model.upstream_model or '未提供'}")
+                    print(f"模型类型：{model.mode or '未提供'}")
+                    print(f"模型提供方：{model.provider or '未提供'}")
+            if not models:
+                print("没有匹配的模型；请检查筛选条件、网关配置或 Key 的访问范围。")
+            return 0
+
         from personal_rag.config import load_settings, resolve_path
 
         settings = load_settings()
